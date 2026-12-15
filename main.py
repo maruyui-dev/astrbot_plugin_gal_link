@@ -216,7 +216,10 @@ class GalLink(Star):
                 self_id = int(login["user_id"])
                 now = datetime.now(ZoneInfo("Asia/Shanghai"))
                 message = [
-                    Plain("想找 Galgame 资源？发「查找」加作品名，简称也可以。\n例如 "),
+                    Plain(
+                        "想找 Galgame 资源？在同一条消息里 @ 机器人，"
+                        "然后输入「查找」「查询」或「搜索」加作品名，简称也可以。\n例如 "
+                    ),
                     At(qq=self_id, name=login.get("nickname", "")),
                     Plain(f" 查找千恋万花\n现在是 {now:%Y-%m-%d %H:%M:%S}。"),
                 ]
