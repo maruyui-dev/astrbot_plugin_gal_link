@@ -145,6 +145,35 @@ class GalLinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.send(star, "1 2", target=None), [])
         star.sites.search.assert_awaited_once()
 
+    async def test_title_only_and_chat_do_not_start_queries_or_interrupt_selection(
+        self,
+    ):
+        star = plugin.GalLink(SimpleNamespace())
+        self.addAsyncCleanup(star.terminate)
+        star.titles.find = AsyncMock()
+        star.sites.search = AsyncMock()
+        titles_and_chat = (
+            "千恋万花",
+            "《千恋万花》",
+            "我想玩千恋万花",
+            "寻找失去的未来",
+            "刚通关千恋万花",
+            "查询",
+        )
+        for text in titles_and_chat:
+            with self.subTest(text=text):
+                self.assertEqual(await self.send(star, text), [])
+                self.assertEqual(await self.send(star, text, target=None), [])
+
+        prompt = await self.send(star, "查询《千恋万花》")
+        self.assertIn("支持多选", prompt[0])
+        for text in (*titles_and_chat, "搜索甜蜜女友"):
+            self.assertEqual(await self.send(star, text, target=None), [])
+        self.assertEqual(await self.send(star, "星白"), [])
+        self.assertEqual(next(iter(star.replies.values())).title, "千恋万花")
+        star.titles.find.assert_not_awaited()
+        star.sites.search.assert_not_awaited()
+
     async def test_platform_prompt_reminds_once_and_accepts_zero_to_exit(self):
         star = plugin.GalLink(SimpleNamespace())
         self.addAsyncCleanup(star.terminate)
@@ -701,7 +730,7 @@ class GalLinkTests(unittest.IsolatedAsyncioTestCase):
                 return [result async for result in star.on_group_message(event)]
 
             for text in (
-                "星白",
+                "查询星白",
                 "找一下星白",
                 "能帮我找一下星白吗",
                 "给我一个星白的安装包",
@@ -734,7 +763,7 @@ class GalLinkTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             star.sites.search.reset_mock()
-            replies = await send("天使")
+            replies = await send("查询天使")
             self.assertIn("支持多选", replies[0])
             replies = await send("7")
             self.assertIn("2. 天使☆嚣嚣 RE-BOOT!\n3. 银河天使", replies[-1])
@@ -789,11 +818,11 @@ class GalLinkTests(unittest.IsolatedAsyncioTestCase):
             "下一页",
         ):
             self.assertEqual(await reply(event(text)), [])
-        self.assertEqual(await reply(event("我想玩千恋万花", target="999")), [])
+        self.assertEqual(await reply(event("查找千恋万花", target="999")), [])
         self.assertEqual(await reply(event("查找千恋万花", handlers={"other": {}})), [])
         star.sites.search.assert_not_awaited()
 
-        prompt = await reply(event("我想玩千恋万花"))
+        prompt = await reply(event("查找千恋万花"))
         self.assertIn("支持多选", prompt[0])
         star.sites.search.assert_not_awaited()
         first = await reply(event("7"))
@@ -838,7 +867,7 @@ class GalLinkTests(unittest.IsolatedAsyncioTestCase):
             "帮我检索一下 千恋万花",
             "找一找千恋万花",
             "搜寻千恋万花",
-            "我想玩千元万花",
+            "查询千元万花",
             "给我一个千元万华的安装包",
         ):
             with self.subTest(text=text):
@@ -902,7 +931,7 @@ class GalLinkTests(unittest.IsolatedAsyncioTestCase):
         star.titles.find = AsyncMock(side_effect=find)
         star.sites.search = AsyncMock(return_value=([], 0))
 
-        message, state = await star.lookup("test", "星空与白", None, implicit=True)
+        message, state = await star.lookup("test", "星空与白", None)
         self.assertIn("1. 星空列车与白的旅行\n2. 星空的记忆", message)
         self.assertIn("直接回复作品序号", message)
         self.assertNotIn("@BOT", message)

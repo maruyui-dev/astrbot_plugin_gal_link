@@ -25,23 +25,28 @@ from .titles import (
     title_key,
 )
 
-LOOKUP_VERBS = r"查找|查询|搜索|检索|搜寻|寻找|找一找|查一查|搜一搜|找找|查查|搜搜"
+LOOKUP_VERBS = r"查找|查询|搜索|检索|搜寻|找一找|查一查|搜一搜|找找|查查|搜搜"
 REQUEST = re.compile(
     r"(?:请|麻烦)?\s*(?:(?:能|可以|能不能|可不可以)?\s*帮我|给我|发我|我想|我要|想|求|有没有|能不能)?\s*"
-    rf"(?:(?:{LOOKUP_VERBS}|找|搜|查|玩|下载)(?:\s*一下)?|一份|一个|下个游戏|下个)?\s*"
+    rf"(?:(?:{LOOKUP_VERBS}|寻找|找|搜|查|玩|下载)(?:\s*一下)?|一份|一个|下个游戏|下个)?\s*"
     r"(?P<title>[^，。！？?!；;\r\n]{2,100}?)"
     r"(?:\s*(?:的)?(?:游戏资源|安装包|游戏本体|下载链接|资源链接|下载地址|下载|资源))?"
     r"(?:\s*(?:吗|嘛|吧|谢谢|可以吗))?[。！？?!]?"
 )
 INTENT = re.compile(
-    rf"^(?:请|麻烦)?\s*(?:(?:能|可以|能不能|可不可以)?\s*帮我\s*(?:{LOOKUP_VERBS}|找|查|搜|下载)|"
-    rf"(?:我想|我要|想)\s*(?:{LOOKUP_VERBS}|玩|找|查|搜|下载)|{LOOKUP_VERBS}|[找查搜]\s*一下|"
+    rf"^(?:请|麻烦)?\s*(?:(?:能|可以|能不能|可不可以)?\s*帮我\s*(?:{LOOKUP_VERBS}|寻找|找|查|搜|下载)|"
+    rf"(?:我想|我要|想)\s*(?:{LOOKUP_VERBS}|寻找|找|查|搜|下载)|"
+    rf"{LOOKUP_VERBS}|寻找(?=[\s《「『])|[找查搜]\s*一下|"
     r"(?:求|给我|发我|有没有|能不能).*(?:资源|下载|安装包|游戏本体))"
     r"|(?:安装包|游戏本体|下载链接|资源链接|游戏资源|下载地址)[。！？?!]?$"
 )
 NUMBER = re.compile(r"[0-9０-９]")
 PLATFORM_NUMBERS = re.compile(r"[0-9０-９]+(?:[\s,，、]+[0-9０-９]+)*")
 PLATFORM_NAMES = ("APK", "Windows", "iOS", "Ty", "KRKR", "ONS")
+PLATFORM_WORDS = re.compile(
+    rf"(?:{'|'.join(PLATFORM_NAMES)}|安卓(?:直装)?|电脑(?:端)?|PC|苹果(?:手机)?|iPad|不限平台)",
+    re.I,
+)
 PLATFORM_PROMPT = (
     "请选择需要的平台或运行方式（支持多选）：\n"
     "1. APK（安卓直装）\n"
@@ -57,16 +62,10 @@ PLATFORM_PROMPT = (
     "例如：1 2，表示同时查找 APK 和 Windows 资源。\n"
     "选择「7」表示不限平台，本次选择在 10 分钟内有效。"
 )
-QUOTED_TITLE = re.compile(r"《(?P<title>[^《》\r\n]{2,100})》[。！？?!]?")
-BARE_TITLE = re.compile(r"[\u3400-\u9fff]{2,16}")
-PLAY_REQUEST = re.compile(r"^(?:请|麻烦)?(?:我想|我要|想)\s*玩")
-RESOURCE_INTENT = re.compile(
-    r"安装包|游戏本体|资源|下载|[Gg][Aa][Ll](?:[Gg][Aa][Mm][Ee])?\s"
-)
 PAGE_SIZE = 3
 REPLY_TTL = 600
 NOT_A_TITLE = re.compile(
-    r"^(?:游戏|galgame|gal|桌游|手游|电脑|手机|你的|你|这个|那个|一下|你好|您好|在吗|谢谢|早安|晚安|再见|吃饭|睡觉|聊天)$",
+    rf"^(?:{LOOKUP_VERBS}|寻找|游戏|galgame|gal|桌游|手游|电脑|手机|你的|你|这个|那个|一下|你好|您好|在吗|谢谢|早安|晚安|再见|吃饭|睡觉|聊天)$",
     re.I,
 )
 CORRECTIONS_PROMPT = (
@@ -127,7 +126,9 @@ class MentionedGalRequest(filter.CustomFilter):
             )
         ):
             if state.awaiting_platform:
-                if PLATFORM_NUMBERS.fullmatch(text) or not state.platform_reminded:
+                if PLATFORM_NUMBERS.fullmatch(text) or (
+                    not state.platform_reminded and PLATFORM_WORDS.fullmatch(text)
+                ):
                     return True
             elif state.candidates and NUMBER.fullmatch(text):
                 return True
@@ -139,11 +140,7 @@ class MentionedGalRequest(filter.CustomFilter):
             return False
         return bool(
             (not text and all(isinstance(part, (At, Plain)) for part in chain))
-            or NUMBER.fullmatch(text)
-            or text == "下一页"
-            or QUOTED_TITLE.fullmatch(text)
             or (INTENT.search(text) and REQUEST.fullmatch(text))
-            or (BARE_TITLE.fullmatch(text) and not NOT_A_TITLE.fullmatch(text))
         )
 
 
@@ -219,9 +216,7 @@ class GalLink(Star):
                 self_id = int(login["user_id"])
                 now = datetime.now(ZoneInfo("Asia/Shanghai"))
                 message = [
-                    Plain(
-                        "想找哪部 Galgame 的资源，发个游戏名就行，简称也可以。\n例如 "
-                    ),
+                    Plain("想找 Galgame 资源？发「查找」加作品名，简称也可以。\n例如 "),
                     At(qq=self_id, name=login.get("nickname", "")),
                     Plain(f" 查找千恋万花\n现在是 {now:%Y-%m-%d %H:%M:%S}。"),
                 ]
@@ -274,7 +269,7 @@ class GalLink(Star):
                     "本次选择在 10 分钟内有效。"
                 ).use_t2i(False)
             return
-        if text == "下一页" and not (state and state.awaiting_platform):
+        if text == "下一页":
             if (
                 state
                 and state.resources
@@ -292,7 +287,6 @@ class GalLink(Star):
 
         work = None
         platforms = frozenset()
-        known_works = ()
         ask_platform = False
         if state and state.awaiting_platform and PLATFORM_NUMBERS.fullmatch(text):
             tokens = re.split(
@@ -315,7 +309,6 @@ class GalLink(Star):
                 else frozenset()
             )
             work = state.selected
-            known_works = state.candidates
             query = state.title
         elif NUMBER.fullmatch(text):
             index = int(text) - 1
@@ -329,22 +322,14 @@ class GalLink(Star):
             work = state.candidates[index]
             query = work.title
             platforms = state.platforms
+        elif state and state.awaiting_platform and PLATFORM_WORDS.fullmatch(text):
+            state.platform_reminded = True
+            yield event.plain_result(
+                "请发送数字序号选择平台或运行方式，多选如「1 2」，回复「0」退出。"
+            ).use_t2i(False)
+            return
         else:
-            quoted = QUOTED_TITLE.fullmatch(text)
-            match = quoted or REQUEST.fullmatch(text)
-            if state and state.awaiting_platform:
-                # A clearly addressed new search may replace the pending selection.
-                explicit_query = (quoted or (match and INTENT.search(text))) and any(
-                    isinstance(part, At) and str(part.qq) == str(event.get_self_id())
-                    for part in event.get_messages()
-                )
-                if not explicit_query:
-                    if not state.platform_reminded:
-                        state.platform_reminded = True
-                        yield event.plain_result(
-                            "请发送数字序号选择平台或运行方式，多选如「1 2」，回复「0」退出。"
-                        ).use_t2i(False)
-                    return
+            match = REQUEST.fullmatch(text) if INTENT.search(text) else None
             if match is None:
                 return
             query = match.group("title").strip(' \t《》「」『』“”"')
@@ -364,14 +349,8 @@ class GalLink(Star):
                 event.unified_msg_origin,
                 query,
                 work,
-                implicit=ask_platform
-                and work is None
-                and not QUOTED_TITLE.fullmatch(text)
-                and not RESOURCE_INTENT.search(text)
-                and (not INTENT.search(text) or PLAY_REQUEST.match(text) is not None),
                 ask_platform=ask_platform,
                 platforms=platforms,
-                known_works=known_works,
             )
             # A newer search owns the reply state for this user and group.
             if self.active.get(key) is request and response:
@@ -397,10 +376,8 @@ class GalLink(Star):
         query: str,
         selected: Work | None,
         *,
-        implicit: bool = False,
         ask_platform: bool = False,
         platforms: frozenset[int] = frozenset(),
-        known_works: tuple[Work, ...] = (),
     ) -> tuple[str, ReplyState | None]:
         """Resolve a title, request platforms and search matching resource types.
 
@@ -408,15 +385,13 @@ class GalLink(Star):
             session: The requesting group's unified message origin.
             query: The title extracted from the request or chosen work.
             selected: A work already confirmed by the user or catalog.
-            implicit: Whether the message lacks an explicit resource request.
             ask_platform: Whether to return the platform prompt before searching.
             platforms: Selected platform numbers; empty means unrestricted.
-            known_works: Catalog candidates resolved before the platform prompt.
 
         Returns:
             The response text and any remaining interaction state.
         """
-        if ask_platform and not implicit:
+        if ask_platform:
             return PLATFORM_PROMPT, ReplyState(0, title=query, awaiting_platform=True)
         key = title_key(query)
         short = SHORT_HAN_TITLE.fullmatch(key) is not None
@@ -424,8 +399,7 @@ class GalLink(Star):
             works = (
                 [selected]
                 if selected
-                else list(known_works)
-                or await asyncio.wait_for(self.titles.find(query), 4)
+                else await asyncio.wait_for(self.titles.find(query), 4)
             )
             if (
                 short
@@ -457,23 +431,7 @@ class GalLink(Star):
             if not short and len(close) == 1:
                 work = close[0]
 
-        if ask_platform and (work is not None or candidates):
-            return PLATFORM_PROMPT, ReplyState(
-                0,
-                title=query,
-                candidates=tuple(candidates.values()),
-                awaiting_platform=True,
-                selected=work,
-            )
-
-        if (
-            not work
-            and candidates
-            and (
-                not implicit
-                or any(resembles(query, item) for item in candidates.values())
-            )
-        ):
+        if not work and candidates:
             options = tuple(candidates.values())[:5]
             lines = [f"「{query}」可能对应以下作品。", ""]
             lines.extend(f"{i}. {item.title}" for i, item in enumerate(options, 1))
@@ -490,8 +448,6 @@ class GalLink(Star):
             )
 
         if work is None and short:
-            if implicit:
-                return "", None
             return f"暂未找到与「{query}」相关的作品，请试试完整作品名。", None
 
         search_title = work.title if work and not work.matches(query) else query
@@ -509,10 +465,6 @@ class GalLink(Star):
             )
         else:
             resources, failed = await self.sites.search(terms, platforms=platforms)
-        if ask_platform:
-            if not resources:
-                return "", None
-            return PLATFORM_PROMPT, ReplyState(0, title=query, awaiting_platform=True)
         if resources:
             state = ReplyState(
                 0,
@@ -523,8 +475,6 @@ class GalLink(Star):
             return self.render(state), state if len(resources) > PAGE_SIZE else None
 
         title = work.title if work else query
-        if implicit and work is None:
-            return "", None
         total_sites = 5 + bool(self.sites.touchgal_token)
         if failed == total_sites:
             return "资源站点暂时无法查询，请稍后再试。", None
